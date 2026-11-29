@@ -30,6 +30,7 @@ import {
 import { kvBytesPerToken } from "./context-budget.js";
 import { NATIVE_STOP_STRINGS, INSTRUCTION_STOP_STRINGS } from "../../runtime/core/stop-sequences.js";
 import { resolveNativeConcurrencyPolicy } from "../../runtime/concurrency-policy.js";
+import { samplingForEngine } from "../../runtime/sampling.js";
 import { findNativeHttpPerformance } from "../native-http-performance.js";
 import {
   CATERPILLAR_TTFT_PROFILE,
@@ -504,22 +505,19 @@ export async function runEngineTurn({
     };
   }
 
-  // Caterpillar only supports deterministic (temperature 0, greedy) sampling -
-  // its speculative decode path is exact only for argmax - and rejects anything
-  // else at generate time, which is the "Caterpillar currently accepts
-  // deterministic temperature=0 sampling" error the user hit after a long wait.
-  // Force greedy for it rather than letting a workspace's temperature fail the
-  // whole turn.
-  // Ostrich is a fork of that same engine and rejects the same way.
-  const isCaterpillarFamily = ["caterpillar", "ostrich"].includes(turnRuntime.resolution.engine);
-  const effectiveTemperature = isCaterpillarFamily ? 0 : temperature;
-  const effectiveTopP = isCaterpillarFamily ? 1 : topP;
-
+  // Caterpillar/Ostrich are greedy-only; samplingForEngine forces temperature 0
+  // and topP 1 for them rather than letting a workspace's temperature fail the
+  // whole turn. generateWithRuntimeSession applies the same rule again, so
+  // paths that do not come through here (load check, CLI) are covered too.
   // Sampling is configuration rather than a runtime argument (see
   // runtime/index.js), so per-workspace values ride in on a config clone.
   const samplingConfig = {
     ...config,
-    generation: { ...(config.generation ?? {}), temperature: effectiveTemperature, topP: effectiveTopP },
+    generation: samplingForEngine(turnRuntime.resolution.engine, {
+      ...(config.generation ?? {}),
+      temperature,
+      topP,
+    }),
   };
   const usesNativeWorker = ["lizard-native", "caterpillar", "ostrich"]
     .includes(turnRuntime.resolution.engine);
