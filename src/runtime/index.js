@@ -19,6 +19,7 @@ import {
   resolveGgufFamilyKey,
 } from "./compatibility/index.js";
 import { buildRuntimeContractFields } from "./contract.js";
+import { samplingForEngine } from "./sampling.js";
 import { NativeCpuRuntime } from "./core/native-cpu-runtime.js";
 
 export {
@@ -235,6 +236,11 @@ export async function generateWithRuntimeSession({
     modelArtifact,
     profile,
   });
+  // Engine-specific sampling rules (Caterpillar/Ostrich are greedy-only) are
+  // applied here so every caller gets them: chat, the two-token load check,
+  // the local endpoint and the CLI.
+  const generation = samplingForEngine(resolution.engine, config?.generation);
+  const effectiveConfig = config ? { ...config, generation } : config;
   // A caller that keeps its own long-lived runtime across requests (e.g. the
   // onboarding UI's chat dialog) can pass it in here instead of getting a
   // fresh one - a fresh NativeCpuRuntime has an empty worker cache, so it
@@ -261,7 +267,7 @@ export async function generateWithRuntimeSession({
     recommendation,
     modelArtifact,
     profile: effectiveProfile,
-    config,
+    config: effectiveConfig,
     logger,
     enginePath,
   });
@@ -276,10 +282,10 @@ export async function generateWithRuntimeSession({
       // multi-turn chat ends on the model's end-of-turn token.
       messages: Array.isArray(messages) && messages.length ? messages : null,
       maxTokens,
-      temperature: config?.generation?.temperature ?? null,
-      topK: config?.generation?.topK ?? null,
-      topP: config?.generation?.topP ?? null,
-      seed: config?.generation?.seed ?? null,
+      temperature: generation.temperature ?? null,
+      topK: generation.topK ?? null,
+      topP: generation.topP ?? null,
+      seed: generation.seed ?? null,
       metadata: {
         requestedEngine: resolution.engine,
       },
